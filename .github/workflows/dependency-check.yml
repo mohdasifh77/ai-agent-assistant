@@ -1,0 +1,43 @@
+name: 📦 Weekly Dependency Check
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'   # Every Monday at 9am UTC
+  workflow_dispatch:        # Allow manual trigger
+
+jobs:
+  check-deps:
+    name: 🔄 Check for Updates
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 📦 Install backend deps
+        run: npm install
+
+      - name: 🔍 Check outdated backend packages
+        run: |
+          echo "=== Backend Outdated Packages ==="
+          npm outdated || true
+
+      - name: 📦 Install frontend deps
+        run: cd frontend && npm install
+
+      - name: 🔍 Check outdated frontend packages
+        run: |
+          echo "=== Frontend Outdated Packages ==="
+          cd frontend && npm outdated || true
+
+      - name: 🔒 Security audit
+        run: |
+          echo "=== Backend Security Audit ==="
+          npm audit --audit-level=moderate || true
+          echo "=== Frontend Security Audit ==="
+          cd frontend && npm audit --audit-level=moderate || true

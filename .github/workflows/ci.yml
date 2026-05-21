@@ -1,0 +1,234 @@
+name: 🤖 AI Agent CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ─────────────────────────────────────────
+  # JOB 1: Test Backend
+  # ─────────────────────────────────────────
+  test-backend:
+    name: 🧪 Test Backend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: 📦 Install backend dependencies
+        run: npm install
+
+      - name: ✅ Check backend files exist
+        run: |
+          echo "Checking required backend files..."
+          test -f backend/server.js         && echo "✅ server.js" || echo "❌ server.js missing"
+          test -f backend/agents/agentEngine.js && echo "✅ agentEngine.js" || echo "❌ agentEngine.js missing"
+          test -f backend/models/aiClient.js && echo "✅ aiClient.js" || echo "❌ aiClient.js missing"
+          test -f backend/memory/database.js && echo "✅ database.js" || echo "❌ database.js missing"
+          test -f backend/tools/toolRegistry.js && echo "✅ toolRegistry.js" || echo "❌ toolRegistry.js missing"
+          echo "All checks complete!"
+
+      - name: 🔍 Lint backend (check syntax)
+        run: |
+          node --check backend/server.js
+          node --check backend/agents/agentEngine.js
+          node --check backend/models/aiClient.js
+          node --check backend/memory/database.js
+          node --check backend/tools/toolRegistry.js
+          node --check backend/tools/calculatorTool.js
+          node --check backend/tools/weatherTool.js
+          node --check backend/tools/webSearchTool.js
+          node --check backend/tools/codeRunnerTool.js
+          node --check backend/tools/memoryTool.js
+          node --check backend/tools/textAnalysisTool.js
+          node --check backend/tools/jsonTool.js
+          node --check backend/tools/datetimeTool.js
+          echo "✅ All backend files passed syntax check!"
+
+      - name: 🧮 Test Calculator Tool
+        run: |
+          node -e "
+          const calc = require('./backend/tools/calculatorTool');
+          calc.execute({ expression: '2 + 2' }).then(r => {
+            if (r.result === 4) console.log('✅ Calculator: PASS (2+2=4)');
+            else { console.log('❌ Calculator: FAIL'); process.exit(1); }
+          });
+          "
+
+      - name: ⏰ Test DateTime Tool
+        run: |
+          node -e "
+          const dt = require('./backend/tools/datetimeTool');
+          dt.execute({ timezone: 'UTC' }).then(r => {
+            if (r.iso) console.log('✅ DateTime: PASS -', r.human);
+            else { console.log('❌ DateTime: FAIL'); process.exit(1); }
+          });
+          "
+
+      - name: 📊 Test Text Analysis Tool
+        run: |
+          node -e "
+          const ta = require('./backend/tools/textAnalysisTool');
+          ta.execute({ text: 'This is a great test! AI agents are amazing.', analysis_type: 'full' }).then(r => {
+            if (r.stats && r.sentiment) console.log('✅ TextAnalysis: PASS - words:', r.stats.word_count, '| sentiment:', r.sentiment.label);
+            else { console.log('❌ TextAnalysis: FAIL'); process.exit(1); }
+          });
+          "
+
+      - name: 📋 Test JSON Tool
+        run: |
+          node -e "
+          const jt = require('./backend/tools/jsonTool');
+          jt.execute({ data: '{\"key\":\"value\"}', operation: 'format' }).then(r => {
+            if (r.formatted) console.log('✅ JSON Tool: PASS');
+            else { console.log('❌ JSON Tool: FAIL'); process.exit(1); }
+          });
+          "
+
+  # ─────────────────────────────────────────
+  # JOB 2: Test Frontend Build
+  # ─────────────────────────────────────────
+  test-frontend:
+    name: 🎨 Test Frontend Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 📦 Install frontend dependencies
+        run: cd frontend && npm install
+
+      - name: 🏗️ Build frontend
+        run: cd frontend && npm run build
+        env:
+          NODE_ENV: production
+
+      - name: ✅ Verify build output
+        run: |
+          test -d frontend/dist && echo "✅ dist/ folder created"
+          test -f frontend/dist/index.html && echo "✅ index.html exists"
+          echo "Build size: $(du -sh frontend/dist | cut -f1)"
+
+      - name: 📤 Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/dist/
+          retention-days: 7
+
+  # ─────────────────────────────────────────
+  # JOB 3: Docker Build Test
+  # ─────────────────────────────────────────
+  test-docker:
+    name: 🐳 Test Docker Build
+    runs-on: ubuntu-latest
+    needs: [test-backend, test-frontend]
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🐳 Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 🔨 Build backend Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile.backend
+          push: false
+          tags: ai-agent-backend:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 🔨 Build frontend Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile.frontend
+          push: false
+          tags: ai-agent-frontend:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: ✅ Docker builds successful
+        run: echo "✅ Both Docker images built successfully!"
+
+  # ─────────────────────────────────────────
+  # JOB 4: Security Audit
+  # ─────────────────────────────────────────
+  security-audit:
+    name: 🔒 Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 📦 Install dependencies
+        run: npm install
+
+      - name: 🔍 Run npm audit (backend)
+        run: npm audit --audit-level=high || echo "⚠️ Some advisories found - review manually"
+
+      - name: 📦 Install frontend dependencies
+        run: cd frontend && npm install
+
+      - name: 🔍 Run npm audit (frontend)
+        run: cd frontend && npm audit --audit-level=high || echo "⚠️ Some advisories found - review manually"
+
+      - name: 🔐 Check .env is not committed
+        run: |
+          if [ -f .env ]; then
+            echo "❌ WARNING: .env file found! Remove it from git!"
+            exit 1
+          else
+            echo "✅ No .env file committed (good!)"
+          fi
+
+  # ─────────────────────────────────────────
+  # JOB 5: Summary
+  # ─────────────────────────────────────────
+  summary:
+    name: 📋 Pipeline Summary
+    runs-on: ubuntu-latest
+    needs: [test-backend, test-frontend, test-docker, security-audit]
+    if: always()
+
+    steps:
+      - name: 📊 Print Summary
+        run: |
+          echo "=================================="
+          echo "  🤖 AI Agent CI/CD Summary"
+          echo "=================================="
+          echo "  Backend Tests:  ${{ needs.test-backend.result }}"
+          echo "  Frontend Build: ${{ needs.test-frontend.result }}"
+          echo "  Docker Build:   ${{ needs.test-docker.result }}"
+          echo "  Security Audit: ${{ needs.security-audit.result }}"
+          echo "=================================="
+          echo "  Branch: ${{ github.ref_name }}"
+          echo "  Commit: ${{ github.sha }}"
+          echo "  Triggered by: ${{ github.actor }}"
+          echo "=================================="
